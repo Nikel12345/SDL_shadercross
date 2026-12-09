@@ -106,6 +106,7 @@ typedef struct SDL_ShaderCross_ComputePipelineMetadata
     Uint32 readonly_storage_buffer_binding_end;     /**< ENGINE-FORK: one past the highest binding of the buffers counted in num_readonly_storage_buffers. */
     Uint32 readwrite_storage_texture_binding_end;   /**< ENGINE-FORK: one past the highest binding of the textures counted in num_readwrite_storage_textures. */
     Uint32 readwrite_storage_buffer_binding_end;    /**< ENGINE-FORK: one past the highest binding of the buffers counted in num_readwrite_storage_buffers. */
+    Uint32 num_separate_samplers;                   /**< ENGINE-FORK: the number of samplers the shader reads that are not combined with an image, as a SamplerState without [[vk::combinedImageSampler]] in HLSL. Their images are told from read-only storage textures only by position in the resource list. */
 } SDL_ShaderCross_ComputePipelineMetadata;
 
 typedef struct SDL_ShaderCross_SPIRV_Info
