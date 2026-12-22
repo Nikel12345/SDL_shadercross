@@ -1,9 +1,9 @@
 # Fork changes
 
-This fork adds seven small changes on top of upstream `1ff05bec`, one commit each. They exist so
+This fork adds eight small changes on top of upstream `1ff05bec`, one commit each. They exist so
 that an engine can build shadercross from source inside its own CMake tree, compile SPIR-V for
-a Vulkan version newer than 1.0, check the resource bindings of a shader, and see whether a
-vertex shader declares its point size.
+a Vulkan version newer than 1.0, check the resource bindings of a shader, see whether a vertex
+shader declares its point size, and see which texture type each sampler of a shader expects.
 
 ## SPIRV-Cross added by the parent project
 
@@ -93,3 +93,19 @@ PSIZE;` does in HLSL. It looks at the declaration, not at writes: it reads the f
 of the shader, while the other fields count the resources the shader actually uses. DXC drops a
 `PointSize` output that is never written, so for HLSL compiled by DXC the field is true only when
 the shader writes it. The field is appended at the end of the struct; nothing else changes.
+
+## `samplers` in the graphics reflection metadata
+
+A texture bound to a sampler slot has to match the type the shader declares there: SDL creates the
+view of a texture by the texture's own type, and Vulkan leaves a view of another type than the
+declaration undefined, a `Texture2D` that gets a 2D array included. The counts of the metadata do
+not say which type a slot expects.
+
+The new field `samplers` of `SDL_ShaderCross_GraphicsShaderMetadata` points to one
+`SDL_ShaderCross_SamplerMetadata` per sampler counted in `resource_info.num_samplers`, in no
+particular order: its `binding`, the declared `texture_type` as an `SDL_GPUTextureType`, and the
+`sample_type` of the texels, `FLOAT32` for `Texture2D<float4>`, `UINT32` for `Texture2D<uint>`.
+`type_known` is false for a sampler separate from its texture, since only the source pairs the two,
+and for a texture that no `SDL_GPUTextureType` describes: 1D, multisampled, buffer. The array lives
+in the same allocation as the inputs and outputs and is freed with the metadata. The field is
+appended at the end of the struct; nothing else changes.
