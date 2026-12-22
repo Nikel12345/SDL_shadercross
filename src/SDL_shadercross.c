@@ -1855,6 +1855,68 @@ static void SDL_ShaderCross_INTERNAL_ExtendBindingEnd(
     }
 }
 
+/* ENGINE-FORK: the texture behind each counted sampler. Only a combined sampler carries the type of
+ * its texture; a separate one is paired with a separate image by the source, not by the SPIR-V. */
+static void SDL_ShaderCross_INTERNAL_GetSamplers(
+    spvc_compiler compiler,
+    const spvc_reflected_resource *resources,
+    size_t num_resources,
+    bool combined,
+    SDL_ShaderCross_SamplerMetadata *samplers)
+{
+    for (size_t i = 0; i < num_resources; i += 1) {
+        SDL_ShaderCross_SamplerMetadata *sampler = &samplers[i];
+        sampler->binding = spvc_compiler_get_decoration(compiler, resources[i].id, SpvDecorationBinding);
+        sampler->type_known = false;
+        sampler->texture_type = SDL_GPU_TEXTURETYPE_2D;
+        sampler->sample_type = SDL_SHADERCROSS_IOVAR_TYPE_UNKNOWN;
+        if (!combined) {
+            continue;
+        }
+
+        spvc_type image = spvc_compiler_get_type_handle(compiler, resources[i].base_type_id);
+        if (spvc_type_get_image_multisampled(image)) {
+            continue;
+        }
+        bool arrayed = spvc_type_get_image_arrayed(image);
+        switch (spvc_type_get_image_dimension(image)) {
+        case SpvDim2D:
+            sampler->texture_type = arrayed ? SDL_GPU_TEXTURETYPE_2D_ARRAY : SDL_GPU_TEXTURETYPE_2D;
+            break;
+        case SpvDimCube:
+            sampler->texture_type = arrayed ? SDL_GPU_TEXTURETYPE_CUBE_ARRAY : SDL_GPU_TEXTURETYPE_CUBE;
+            break;
+        case SpvDim3D:
+            sampler->texture_type = SDL_GPU_TEXTURETYPE_3D;
+            break;
+        default:
+            continue;
+        }
+        sampler->type_known = true;
+
+        spvc_type texel = spvc_compiler_get_type_handle(compiler, spvc_type_get_image_sampled_type(image));
+        switch (spvc_type_get_basetype(texel)) {
+        case SPVC_BASETYPE_FP32:
+            sampler->sample_type = SDL_SHADERCROSS_IOVAR_TYPE_FLOAT32;
+            break;
+        case SPVC_BASETYPE_INT32:
+            sampler->sample_type = SDL_SHADERCROSS_IOVAR_TYPE_INT32;
+            break;
+        case SPVC_BASETYPE_UINT32:
+            sampler->sample_type = SDL_SHADERCROSS_IOVAR_TYPE_UINT32;
+            break;
+        case SPVC_BASETYPE_INT64:
+            sampler->sample_type = SDL_SHADERCROSS_IOVAR_TYPE_INT64;
+            break;
+        case SPVC_BASETYPE_UINT64:
+            sampler->sample_type = SDL_SHADERCROSS_IOVAR_TYPE_UINT64;
+            break;
+        default:
+            break;
+        }
+    }
+}
+
 // Acquire metadata from SPIRV bytecode.
 // TODO: validate descriptor sets
 SDL_ShaderCross_GraphicsShaderMetadata * SDL_ShaderCross_ReflectGraphicsSPIRV(
@@ -2066,7 +2128,9 @@ SDL_ShaderCross_GraphicsShaderMetadata * SDL_ShaderCross_ReflectGraphicsSPIRV(
 
     size_t offset_inputs = SDL_upper_multiple_power2(sizeof(SDL_ShaderCross_GraphicsShaderMetadata), sizeof(size_t));
     size_t offset_outputs = offset_inputs + num_inputs * sizeof(SDL_ShaderCross_IOVarMetadata);
-    size_t offset_inputnames = offset_outputs + num_outputs * sizeof(SDL_ShaderCross_IOVarMetadata);
+    /* ENGINE-FORK: the samplers sit between the outputs and the names. */
+    size_t offset_samplers = offset_outputs + num_outputs * sizeof(SDL_ShaderCross_IOVarMetadata);
+    size_t offset_inputnames = offset_samplers + num_texture_samplers * sizeof(SDL_ShaderCross_SamplerMetadata);
     size_t offset_outputnames = offset_inputnames + string_length_input;
 
     char *allocMemory = SDL_malloc(offset_outputnames + string_length_output);
@@ -2078,6 +2142,7 @@ SDL_ShaderCross_GraphicsShaderMetadata * SDL_ShaderCross_ReflectGraphicsSPIRV(
     SDL_ShaderCross_GraphicsShaderMetadata *allocMetadata = (SDL_ShaderCross_GraphicsShaderMetadata *)allocMemory;
     allocMetadata->inputs = (SDL_ShaderCross_IOVarMetadata *)(allocMemory + offset_inputs);
     allocMetadata->outputs = (SDL_ShaderCross_IOVarMetadata *)(allocMemory + offset_outputs);
+    allocMetadata->samplers = (SDL_ShaderCross_SamplerMetadata *)(allocMemory + offset_samplers); /* ENGINE-FORK */
 
     // Inputs (stage 2: fill in inputs)
     size_t num_inputs_run2 = 0;
@@ -2108,6 +2173,22 @@ SDL_ShaderCross_GraphicsShaderMetadata * SDL_ShaderCross_ReflectGraphicsSPIRV(
         return false;
     }
     SDL_ShaderCross_INTERNAL_GetIOVars(compiler, reflected_resources, num_outputs, allocMetadata->outputs, allocMemory + offset_outputnames);
+
+    /* ENGINE-FORK: samplers (stage 2). The separate samplers were counted only when there were no combined ones. */
+    bool samplers_combined = num_separate_samplers == 0;
+    size_t num_samplers_run2 = 0;
+    result = spvc_resources_get_resource_list_for_type(
+            resources,
+            samplers_combined ? SPVC_RESOURCE_TYPE_SAMPLED_IMAGE : SPVC_RESOURCE_TYPE_SEPARATE_SAMPLERS,
+            (const spvc_reflected_resource **)&reflected_resources,
+            &num_samplers_run2);
+    if (result < 0 || num_texture_samplers != num_samplers_run2) {
+        SPVC_ERROR(spvc_resources_get_resource_list_for_type);
+        spvc_context_destroy(context);
+        SDL_free(allocMemory);
+        return NULL;
+    }
+    SDL_ShaderCross_INTERNAL_GetSamplers(compiler, reflected_resources, num_texture_samplers, samplers_combined, allocMetadata->samplers);
     spvc_context_destroy(context);
 
     allocMetadata->resource_info.num_samplers = num_texture_samplers;

@@ -67,6 +67,14 @@ typedef struct SDL_ShaderCross_IOVarMetadata {
     Uint32 vector_size;                     /**< The number of components in the vector type of the variable. */
 } SDL_ShaderCross_IOVarMetadata;
 
+/* ENGINE-FORK: the texture behind a sampler, see SDL_ShaderCross_GraphicsShaderMetadata::samplers. */
+typedef struct SDL_ShaderCross_SamplerMetadata {
+    Uint32 binding;                         /**< The binding of the sampler. */
+    bool type_known;                        /**< false when the sampler is separate from its texture, or the texture is of a kind no SDL_GPUTextureType describes (1D, multisampled, buffer); the two fields below are then meaningless. */
+    SDL_GPUTextureType texture_type;        /**< The texture type the shader declares: Texture2D is 2D, Texture2DArray is 2D_ARRAY, TextureCube is CUBE, TextureCubeArray is CUBE_ARRAY, Texture3D is 3D. */
+    SDL_ShaderCross_IOVarType sample_type;  /**< The component type of the texels the shader reads, such as FLOAT32 for Texture2D<float4> or UINT32 for Texture2D<uint>. */
+} SDL_ShaderCross_SamplerMetadata;
+
 typedef struct SDL_ShaderCross_GraphicsShaderResourceInfo
 {
     Uint32 num_samplers;                     /**< The number of samplers defined in the shader. */
@@ -87,6 +95,7 @@ typedef struct SDL_ShaderCross_GraphicsShaderMetadata
     Uint32 sampler_binding_end;              /**< ENGINE-FORK: one past the highest binding of the samplers counted in resource_info. */
     Uint32 storage_texture_binding_end;      /**< ENGINE-FORK: one past the highest binding of the storage textures counted in resource_info. */
     Uint32 storage_buffer_binding_end;       /**< ENGINE-FORK: one past the highest binding of the storage buffers counted in resource_info. */
+    SDL_ShaderCross_SamplerMetadata *samplers; /**< ENGINE-FORK: the samplers counted in resource_info.num_samplers, one entry each, in no particular order. */
 } SDL_ShaderCross_GraphicsShaderMetadata;
 
 typedef struct SDL_ShaderCross_ComputePipelineMetadata
